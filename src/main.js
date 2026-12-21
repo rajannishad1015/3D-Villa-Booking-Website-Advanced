@@ -27,15 +27,14 @@ const loaderEl = document.querySelector('#loader');
 const loaderFill = document.querySelector('#loader-fill');
 const loaderStatus = document.querySelector('#loader-status');
 
-// Smart DPR cap for butter-smooth 60 FPS on Retina/4K/laptop GPUs
-const MAX_DPR = window.innerWidth < 900 ? 1.25 : 1.5;
-const isLowEnd = (navigator.hardwareConcurrency || 4) <= 4 || window.innerWidth < 900;
+// Full crisp quality DPR (up to 2.0) — zero auto-downgrade!
+const MAX_DPR = 2.0;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_DPR));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-// Cache static architectural shadows — only re-render when sun, mood, or doors change!
+// Zero-visual-loss speedup: cache static 2048 shadows (re-baked only when sun, mood, or doors change!)
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -63,13 +62,13 @@ const physicalSky = createPhysicalSky();
 const sky = physicalSky.mesh;
 scene.add(sky);
 
-// Selective Cinematic Bloom with WebGL2 MSAA (adaptive sample count for silky 60 FPS!)
+// Selective Cinematic Bloom with FULL WebGL2 4x MSAA (razor-sharp architectural edges always!)
 const curDpr = Math.min(window.devicePixelRatio, MAX_DPR);
 const rtWidth = Math.max(1, Math.floor(window.innerWidth * curDpr));
 const rtHeight = Math.max(1, Math.floor(window.innerHeight * curDpr));
 const msaaTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
   type: THREE.HalfFloatType,
-  samples: isLowEnd ? 0 : 2,
+  samples: 4,
 });
 const composer = new EffectComposer(renderer, msaaTarget);
 composer.addPass(new RenderPass(scene, camera));
@@ -81,7 +80,6 @@ const bloomPass = new UnrealBloomPass(
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
-let useComposer = !isLowEnd;
 scene.add(createTerrain());
 const foliage = createPolishedFoliage(terrainHeight);
 scene.add(foliage.group);
@@ -135,7 +133,7 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight('#fff6e5', 2.8);
 sunLight.position.set(-18, 28, 30);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(isLowEnd ? 1024 : 2048, isLowEnd ? 1024 : 2048);
+sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 2;
 sunLight.shadow.camera.far = 110;
 const d = 34;
@@ -655,34 +653,18 @@ document.addEventListener('visibilitychange', () => {
   if (!isTabHidden) clock.getDelta();
 });
 
-// Render Loop with automatic adaptive performance fallback if a device drops below ~34 FPS
+// Render Loop — FULL quality always, smooth zero-visual-loss optimizations!
 const clock = new THREE.Clock();
-let frameCountPerf = 0;
-let perfAccum = 0;
-let qualityDropped = false;
+let rafStarted = false;
 
 function animate() {
   requestAnimationFrame(animate);
   if (isDirectorActive || isTabHidden) return;
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.getElapsedTime();
-
-  // One-time adaptive smoothness guard for slower laptops / integrated GPUs
-  if (!qualityDropped && t > 2.5) {
-    frameCountPerf++;
-    perfAccum += dt;
-    if (perfAccum >= 2.0) {
-      const avgFps = frameCountPerf / perfAccum;
-      if (avgFps < 34) {
-        qualityDropped = true;
-        useComposer = false;
-        renderer.setPixelRatio(1.0);
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        realisticPool.setLowPowerMode(true);
-      }
-      frameCountPerf = 0;
-      perfAccum = 0;
-    }
+  if (!rafStarted) {
+    rafStarted = true;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   // Subtle fire pit flicker
@@ -706,11 +688,7 @@ function animate() {
   rooftopSpa.update(t);
   realisticPool.update(t, camera);
   interactive.update(dt, t, camera);
-  if (useComposer) {
-    composer.render();
-  } else {
-    renderer.render(scene, camera);
-  }
+  composer.render();
 }
 
 // Deterministic Director API for offline high-resolution cinema video capture
