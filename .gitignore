@@ -1,0 +1,21 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+.vite/
+
+# Large rendered media & temp frames (keep assets/demo.gif & showcase PNGs tracked)
+*.mp4
+video/*.wav
+video/*.log
+video/frames_check/
+video/frames_hd_check/
+
+# Local preview duplicates (copies live in assets/)
+preview_front.png
+preview_iso.png
+preview_quad.png
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Villa Soleil — Interactive 3D Architecture (Sculta)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loader" class="loader">
+      <div class="loader-inner">
+        <div class="loader-kicker">CÔTE D'AZUR · 3D STUDY</div>
+        <div class="loader-title">Villa Soleil</div>
+        <div class="loader-bar"><span id="loader-fill"></span></div>
+        <div id="loader-status" class="loader-status">Loading Sculta GLB model…</div>
+      </div>
+    </div>
+
+    <!-- Top Bar HUD -->
+    <header class="hud-top">
+      <div class="brand-card">
+        <div class="brand-kicker">Interactive 3D Residence</div>
+        <h1 class="brand-title">Villa Soleil</h1>
+        <p class="brand-sub">43 watertight parts · Built via Sculta MCP</p>
+      </div>
+
+      <div class="top-controls">
+        <div class="pill-group" role="group" aria-label="Lighting mood">
+          <button class="pill is-active" data-mood="midday">Midday</button>
+          <button class="pill" data-mood="sunset">Golden Hour</button>
+          <button class="pill" data-mood="night">Twilight</button>
+        </div>
+
+        <button id="orbit-toggle" class="icon-pill" title="Toggle auto-orbit (Space)">
+          <span class="dot"></span>
+          <span>Orbit</span>
+        </button>
+
+        <button id="pins-toggle" class="icon-pill is-active" title="Toggle 3D hotspot pins (P)">
+          <span class="dot"></span>
+          <span>Pins</span>
+        </button>
+
+        <button id="doors-toggle" class="icon-pill" title="Slide glass doors (D)">
+          <span class="dot"></span>
+          <span>Doors</span>
+        </button>
+
+        <button id="car-toggle" class="icon-pill is-active" title="Toggle cruising car">
+          <span class="dot"></span>
+          <span>Car</span>
+        </button>
+
+        <button id="info-toggle" class="icon-pill" title="Model details">
+          <span>Specs</span>
+        </button>
+
+        <button id="book-toggle" class="cta-pill" title="Reserve Villa Soleil (B)">
+          <span>Book Stay</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Luxury Villa Booking Drawer / Modal -->
+    <div id="booking-modal" class="booking-modal" aria-hidden="true" role="dialog" aria-labelledby="bk-title">
+      <div id="booking-backdrop" class="booking-backdrop"></div>
+      <div class="booking-drawer">
+        <div class="bk-header">
+          <div>
+            <div class="bk-kicker">Côte d'Azur · Private Estate</div>
+            <h2 id="bk-title" class="bk-title">Reserve Villa Soleil</h2>
+          </div>
+          <div class="bk-head-actions">
+            <button id="bk-view-history" type="button" class="bk-ghost-btn" style="display:none">Saved</button>
+            <button id="booking-close" type="button" class="info-close" aria-label="Close">×</button>
+          </div>
+        </div>
+
+        <!-- Form View -->
+        <div id="booking-form-view" class="bk-pane is-active">
+          <form id="booking-form" novalidate>
+            <div class="bk-row-2">
+              <label class="bk-field">
+                <span>Check-in</span>
+                <input id="bk-checkin" type="date" required />
+              </label>
+              <label class="bk-field">
+                <span>Check-out</span>
+                <input id="bk-checkout" type="date" required />
+              </label>
+            </div>
+
+            <div class="bk-guests-row">
+              <div>
+                <div class="bk-label">Guests</div>
+                <div class="bk-sub">Up to 10 guests · 4 suites</div>
+              </div>
+              <div class="bk-stepper">
+                <button id="bk-guest-dec" type="button" aria-label="Decrease guests">−</button>
+                <span id="bk-guest-count">4</span>
+                <button id="bk-guest-inc" type="button" aria-label="Increase guests">+</button>
+              </div>
+            </div>
+
+            <div class="bk-section-label">Stay Experience</div>
+            <div class="bk-packages">
+              <label class="bk-pkg">
+                <input type="radio" name="bk-package" value="exclusive" checked />
+                <div>
+                  <strong>Full Villa Exclusive</strong>
+                  <span>Pool, spa, cinema &amp; grounds</span>
+                </div>
+                <em>€2,400/n</em>
+              </label>
+              <label class="bk-pkg">
+                <input type="radio" name="bk-package" value="chef" />
+                <div>
+                  <strong>Private Chef &amp; Dining</strong>
+                  <span>Daily breakfast + loggia dinner</span>
+                </div>
+                <em>+€450/n</em>
+              </label>
+              <label class="bk-pkg">
+                <input type="radio" name="bk-package" value="yacht" />
+                <div>
+                  <strong>Spa &amp; Sunset Yacht</strong>
+                  <span>Half-day Riviera charter + massage</span>
+                </div>
+                <em>+€680/n</em>
+              </label>
+            </div>
+
+            <div class="bk-section-label">Optional Extras</div>
+            <div class="bk-extras">
+              <label class="bk-chip">
+                <input type="checkbox" name="bk-extra" value="transfer" />
+                <span>Airport Transfer (+€180)</span>
+              </label>
+              <label class="bk-chip">
+                <input type="checkbox" name="bk-extra" value="heatedPool" />
+                <span>Heated Pool (+€120)</span>
+              </label>
+              <label class="bk-chip">
+                <input type="checkbox" name="bk-extra" value="champagne" />
+                <span>Welcome Champagne (+€95)</span>
+              </label>
+            </div>
+
+            <div class="bk-row-2">
+              <label class="bk-field">
+                <span>Full Name</span>
+                <input id="bk-name" type="text" placeholder="Rajan Sharma" required />
+              </label>
+              <label class="bk-field">
+                <span>Email</span>
+                <input id="bk-email" type="email" placeholder="you@domain.com" required />
+              </label>
+            </div>
+
+            <label class="bk-field">
+              <span>Special Requests (optional)</span>
+              <input id="bk-notes" type="text" placeholder="Late arrival, dietary preferences…" />
+            </label>
+
+            <div class="bk-summary">
+              <div class="bk-sum-line"><span id="bk-sum-nights">3 nights · 4 guests</span><strong id="bk-sum-stay">€7,200</strong></div>
+              <div class="bk-sum-line"><span>Optional extras</span><strong id="bk-sum-extras">€0</strong></div>
+              <div class="bk-sum-line"><span>Resort &amp; city tax (10%)</span><strong id="bk-sum-tax">€720</strong></div>
+              <div class="bk-sum-total"><span>Total Estimate</span><strong id="bk-sum-total">€7,920</strong></div>
+            </div>
+
+            <div id="bk-error" class="bk-error" role="alert"></div>
+
+            <button type="submit" class="bk-submit">Confirm Reservation</button>
+            <div class="bk-disclaimer">Demo reservation only — stored locally in your browser (no payment charged).</div>
+          </form>
+        </div>
+
+        <!-- Confirmation Receipt View -->
+        <div id="booking-confirm-view" class="bk-pane">
+          <div class="bk-confirm-badge">✓ Reservation Confirmed</div>
+          <div class="bk-confirm-ref">Ref: <strong id="bk-confirm-ref">VS-2026-0000</strong></div>
+          <p class="bk-confirm-note">Your stay request has been saved locally. Our concierge will follow up with arrival details.</p>
+          <div id="bk-confirm-details" class="bk-confirm-details"></div>
+          <button id="bk-new-btn" type="button" class="bk-submit">Book Another Stay</button>
+        </div>
+
+        <!-- Saved History View -->
+        <div id="booking-history-view" class="bk-pane">
+          <div id="bk-history-list" class="bk-history-list"></div>
+          <button id="bk-history-back" type="button" class="bk-submit">Back to Booking</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hotspot Feature Card -->
+    <div id="hotspot-card" class="hotspot-card" aria-hidden="true">
+      <div class="hs-head">
+        <div>
+          <div id="hs-meta" class="hs-meta">16.4 × 6.8 m</div>
+          <h2 id="hs-title" class="hs-title">Infinity Pool</h2>
+        </div>
+        <button id="hs-close" class="info-close" aria-label="Close">×</button>
+      </div>
+      <p id="hs-desc" class="hs-desc"></p>
+    </div>
+
+    <!-- Collapsible Inspector Card -->
+    <aside id="info-panel" class="info-panel" aria-hidden="true">
+      <div class="info-header">
+        <span>Architectural Specs</span>
+        <button id="info-close" class="info-close" aria-label="Close">×</button>
+      </div>
+      <dl class="info-grid">
+        <div>
+          <dt>CAD Engine</dt>
+          <dd>Sculta v0.4.8 (Pure Rust)</dd>
+        </div>
+        <div>
+          <dt>Topology</dt>
+          <dd>43 Watertight Solids · NM=0</dd>
+        </div>
+        <div>
+          <dt>Asset Size</dt>
+          <dd id="spec-size">416.6 KB GLB</dd>
+        </div>
+        <div>
+          <dt>Footprint</dt>
+          <dd>36.4 × 25.0 m · 2 Levels</dd>
+        </div>
+        <div>
+          <dt>Pool</dt>
+          <dd>16.4 × 6.8 m Infinity Slate</dd>
+        </div>
+        <div>
+          <dt>Features</dt>
+          <dd>Rooftop Spa · Fire Pit · Loggia</dd>
+        </div>
+      </dl>
+      <div class="sun-control">
+        <div class="sun-label">
+          <span>Sun Time</span>
+          <span id="sun-time-label">13:00</span>
+        </div>
+        <input id="sun-slider" type="range" min="6" max="21" step="0.1" value="13" />
+      </div>
+      <div class="info-hint">
+        Drag to orbit · Scroll to zoom · Keys <code>1–6</code> views · <code>P</code> pins · <code>D</code> doors · <code>B</code> book · <code>Space</code> orbit · <code>R</code> reset
+      </div>
+    </aside>
+
+    <!-- Bottom Camera Preset Bar -->
+    <nav class="hud-bottom" aria-label="Camera views">
+      <div class="cam-bar">
+        <button class="cam-btn is-active" data-view="hero">Hero</button>
+        <button class="cam-btn" data-view="pool">Pool Deck</button>
+        <button class="cam-btn" data-view="loggia">Loggia</button>
+        <button class="cam-btn" data-view="jacuzzi">Jacuzzi</button>
+        <button class="cam-btn" data-view="firepit">Fire Pit</button>
+        <button class="cam-btn" data-view="aerial">Aerial</button>
+      </div>
+    </nav>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
