@@ -122,8 +122,11 @@ export function createRealisticPool(scene, renderer, options = {}) {
 
   const normalMap = createWaterNormalMap(512);
 
-  // Planar reflection render target (crisp architectural mirror reflection!)
-  const reflSize = 1024;
+  // Planar reflection render target (512x512 looks silky & sharp under rippled normals, 4x faster!)
+  const reflSize = 512;
+  let reflFrameSkip = 0;
+  let reflInterval = 2; // Update live reflection every 2nd frame (~30 Hz reflection while camera glides at 60 FPS!)
+  let lowPower = false;
   const reflTarget = new THREE.WebGLRenderTarget(reflSize, reflSize, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
@@ -240,10 +243,8 @@ export function createRealisticPool(scene, renderer, options = {}) {
         vec3 mosaicCol = mix(vec3(0.09, 0.13, 0.16), vec3(0.18, 0.25, 0.30), tileVar) * (0.82 + 0.18 * tileGrid);
 
         vec3 waterTint = mix(uDeepColor, uShallowColor, pow(shallowMask, 0.85) * 0.78 + 0.12);
-        // Crisp layered Voronoi sunlight caustics refracted onto floor & shallow steps
-        float caust1 = causticPattern(p * 1.15 + rawN.xz * 0.35 + vec2(uTime * 0.08, 0.0), uTime);
-        float caust2 = causticPattern(p * 1.55 - rawN.xz * 0.25 + vec2(-uTime * 0.06, uTime * 0.09), uTime * 1.15);
-        float caust = (caust1 * 0.65 + caust2 * 0.45) * uCausticStrength;
+        // Crisp single-layer Voronoi sunlight caustics refracted onto floor & shallow steps (2x faster!)
+        float caust = causticPattern(p * 1.25 + rawN.xz * 0.30 + vec2(uTime * 0.08, -uTime * 0.05), uTime) * uCausticStrength * 1.1;
         // Stronger crisp caustics on shallow Baja shelf & steps
         float caustBoost = mix(0.75, 1.45, shallowMask);
         vec3 underWaterCol = mix(mosaicCol, waterTint, clamp(0.42 + depth * 0.36, 0.45, 0.88));
@@ -519,11 +520,19 @@ export function createRealisticPool(scene, renderer, options = {}) {
     }
   }
 
+  function setLowPowerMode(enabled) {
+    lowPower = enabled;
+    reflInterval = enabled ? 4 : 2;
+  }
+
   function update(time, camera) {
     waterUniforms.uTime.value = time;
     cascadeUniforms.uTime.value = time;
     jacUniforms.uTime.value = time;
-    updateReflection(camera);
+    reflFrameSkip++;
+    if (reflFrameSkip === 1 || reflFrameSkip % reflInterval === 0) {
+      updateReflection(camera);
+    }
   }
 
   return {
@@ -531,6 +540,7 @@ export function createRealisticPool(scene, renderer, options = {}) {
     waterMesh,
     jacuzziMaterial: jacMat,
     setMood,
+    setLowPowerMode,
     update,
   };
 }

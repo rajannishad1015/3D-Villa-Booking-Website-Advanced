@@ -27,12 +27,17 @@ const loaderEl = document.querySelector('#loader');
 const loaderFill = document.querySelector('#loader-fill');
 const loaderStatus = document.querySelector('#loader-status');
 
-// Renderer
+// Smart DPR cap for butter-smooth 60 FPS on Retina/4K/laptop GPUs
+const MAX_DPR = window.innerWidth < 900 ? 1.25 : 1.5;
+const isLowEnd = (navigator.hardwareConcurrency || 4) <= 4 || window.innerWidth < 900;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_DPR));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Cache static architectural shadows — only re-render when sun, mood, or doors change!
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -58,23 +63,25 @@ const physicalSky = createPhysicalSky();
 const sky = physicalSky.mesh;
 scene.add(sky);
 
-// Selective Cinematic Bloom with TRUE WebGL2 4x MSAA RenderTarget (razor-sharp architectural edges!)
-const rtWidth = Math.max(1, window.innerWidth * Math.min(window.devicePixelRatio, 2));
-const rtHeight = Math.max(1, window.innerHeight * Math.min(window.devicePixelRatio, 2));
+// Selective Cinematic Bloom with WebGL2 MSAA (adaptive sample count for silky 60 FPS!)
+const curDpr = Math.min(window.devicePixelRatio, MAX_DPR);
+const rtWidth = Math.max(1, Math.floor(window.innerWidth * curDpr));
+const rtHeight = Math.max(1, Math.floor(window.innerHeight * curDpr));
 const msaaTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
   type: THREE.HalfFloatType,
-  samples: 4,
+  samples: isLowEnd ? 0 : 2,
 });
 const composer = new EffectComposer(renderer, msaaTarget);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
   0.06, // crisp subtle glow — zero hazy washout
   0.32, // tight clean halo
   1.05  // only true bright lights bloom
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+let useComposer = !isLowEnd;
 scene.add(createTerrain());
 const foliage = createPolishedFoliage(terrainHeight);
 scene.add(foliage.group);
@@ -128,7 +135,7 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight('#fff6e5', 2.8);
 sunLight.position.set(-18, 28, 30);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(isLowEnd ? 1024 : 2048, isLowEnd ? 1024 : 2048);
 sunLight.shadow.camera.near = 2;
 sunLight.shadow.camera.far = 110;
 const d = 34;
@@ -345,9 +352,11 @@ gltfLoader.load(
     upgradeMaterials(gltf.scene);
     scene.add(gltf.scene);
     modelLoaded = true;
+    // Bake static shadows once the villa GLB is mounted
+    renderer.shadowMap.needsUpdate = true;
     loaderFill.style.width = '100%';
     loaderStatus.textContent = 'Ready';
-    setTimeout(() => loaderEl.classList.add('is-hidden'), 320);
+    setTimeout(() => loaderEl.classList.add('is-hidden'), 260);
   },
   (xhr) => {
     if (xhr.total) {
@@ -500,6 +509,7 @@ function applyMood(key) {
     bloomPass.threshold = 0.78;
   }
   bakeSkyEnvironment();
+  renderer.shadowMap.needsUpdate = true;
 
   interiorLights.forEach((pl) => {
     pl.intensity = pl.userData.baseIntensity * m.interiorMult;
@@ -563,6 +573,7 @@ doorsBtn.addEventListener('click', () => {
   doorsOpen = !doorsOpen;
   doorsBtn.classList.toggle('is-active', doorsOpen);
   interactive.setDoorsOpen(doorsOpen);
+  renderer.shadowMap.needsUpdate = true;
 });
 
 let carOn = true;
@@ -598,6 +609,7 @@ function applySunHour(hour) {
   const sunElevPhys = isNight ? -0.26 : THREE.MathUtils.lerp(-0.02, 0.72, Math.sin(dayFrac * Math.PI));
   physicalSky.setSunDir(sunPos[0], sunElevPhys * 46, sunPos[2]);
   realisticPool.setMood(key, sunPos, isGolden ? '#ffbe7d' : isNight ? '#8fb4e8' : '#fff6e5');
+  renderer.shadowMap.needsUpdate = true;
 }
 sunSlider.addEventListener('input', (e) => applySunHour(parseFloat(e.target.value)));
 
@@ -629,17 +641,49 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  const dpr = Math.min(window.devicePixelRatio, MAX_DPR);
+  renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.resolution.set(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
 });
 
-// Render Loop
+// Pause rendering gracefully while tab is hidden (saves battery & prevents jump frames)
+let isTabHidden = false;
+document.addEventListener('visibilitychange', () => {
+  isTabHidden = document.hidden;
+  if (!isTabHidden) clock.getDelta();
+});
+
+// Render Loop with automatic adaptive performance fallback if a device drops below ~34 FPS
 const clock = new THREE.Clock();
+let frameCountPerf = 0;
+let perfAccum = 0;
+let qualityDropped = false;
+
 function animate() {
   requestAnimationFrame(animate);
-  if (isDirectorActive) return;
+  if (isDirectorActive || isTabHidden) return;
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.getElapsedTime();
+
+  // One-time adaptive smoothness guard for slower laptops / integrated GPUs
+  if (!qualityDropped && t > 2.5) {
+    frameCountPerf++;
+    perfAccum += dt;
+    if (perfAccum >= 2.0) {
+      const avgFps = frameCountPerf / perfAccum;
+      if (avgFps < 34) {
+        qualityDropped = true;
+        useComposer = false;
+        renderer.setPixelRatio(1.0);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        realisticPool.setLowPowerMode(true);
+      }
+      frameCountPerf = 0;
+      perfAccum = 0;
+    }
+  }
 
   // Subtle fire pit flicker
   const baseFire = MOODS[currentMood].fireBase;
@@ -662,7 +706,11 @@ function animate() {
   rooftopSpa.update(t);
   realisticPool.update(t, camera);
   interactive.update(dt, t, camera);
-  composer.render();
+  if (useComposer) {
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 // Deterministic Director API for offline high-resolution cinema video capture

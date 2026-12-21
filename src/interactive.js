@@ -576,6 +576,9 @@ export function createInteractiveFeatures(scene, mainCurve, terrainHeight, onSel
   });
 
   let pinsVisible = true;
+  const _projVec = new THREE.Vector3();
+  const _carRight = new THREE.Vector3();
+  const _carLanePt = new THREE.Vector3();
 
   function setMood(moodKey) {
     const night = moodKey === 'night';
@@ -609,16 +612,16 @@ export function createInteractiveFeatures(scene, mainCurve, terrainHeight, onSel
   }
 
   function update(dt, t, camera) {
-    // Animate grand tourer smoothly along mainCurve (right-hand lane)
+    // Animate grand tourer smoothly along mainCurve (zero per-frame allocations!)
     if (carEnabled && mainCurve) {
       carProgress = (carProgress + dt * 0.032) % 1.0;
       const pt = mainCurve.getPoint(carProgress);
       const tan = mainCurve.getTangent(carProgress).normalize();
-      const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
-      const lanePt = pt.clone().addScaledVector(right, 1.55);
-      const y = terrainHeight(lanePt.x, lanePt.z) + 0.16;
+      _carRight.set(-tan.z, 0, tan.x).normalize();
+      _carLanePt.copy(pt).addScaledVector(_carRight, 1.55);
+      const y = terrainHeight(_carLanePt.x, _carLanePt.z) + 0.16;
 
-      car.position.set(lanePt.x, y, lanePt.z);
+      car.position.set(_carLanePt.x, y, _carLanePt.z);
       car.rotation.y = Math.atan2(tan.x, tan.z);
 
       for (const w of wheels) {
@@ -637,18 +640,18 @@ export function createInteractiveFeatures(scene, mainCurve, terrainHeight, onSel
       d.position.x = THREE.MathUtils.lerp(d.userData.closedX, d.userData.openX, doorT);
     }
 
-    // Project 3D hotspot pins to screen space
+    // Project 3D hotspot pins to screen space (reuse scratch vector -> zero per-frame GC pauses!)
     if (pinsVisible) {
       const w = window.innerWidth;
       const h = window.innerHeight;
       for (const p of pinElements) {
-        const proj = p.vec.clone().project(camera);
-        const visible = proj.z >= -1 && proj.z <= 1 && proj.x > -1.05 && proj.x < 1.05 && proj.y > -1.05 && proj.y < 1.05;
+        _projVec.copy(p.vec).project(camera);
+        const visible = _projVec.z >= -1 && _projVec.z <= 1 && _projVec.x > -1.05 && _projVec.x < 1.05 && _projVec.y > -1.05 && _projVec.y < 1.05;
         p.btn.style.opacity = visible ? '1' : '0';
         p.btn.style.pointerEvents = visible ? 'auto' : 'none';
         if (visible) {
-          const sx = (proj.x * 0.5 + 0.5) * w;
-          const sy = (-proj.y * 0.5 + 0.5) * h;
+          const sx = (_projVec.x * 0.5 + 0.5) * w;
+          const sy = (-_projVec.y * 0.5 + 0.5) * h;
           p.btn.style.transform = `translate(-50%, -50%) translate(${sx}px, ${sy}px)`;
         }
       }

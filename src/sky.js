@@ -60,7 +60,7 @@ export function createPhysicalSky() {
         float v = 0.0;
         float a = 0.5;
         mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 3; i++) {
           v += a * vnoise(p);
           p = rot * p * 2.04 + vec2(1.7, 9.2);
           a *= 0.5;
