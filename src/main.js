@@ -21,6 +21,7 @@ import { createRoadAndDriveway } from './road.js';
 import { createInteractiveFeatures } from './interactive.js';
 import { createRooftopSpa } from './rooftopSpa.js';
 import { initBooking } from './booking.js';
+import { batchStaticGroup } from './mergeStatic.js';
 
 const canvas = document.querySelector('#scene');
 const loaderEl = document.querySelector('#loader');
@@ -84,12 +85,17 @@ scene.add(createTerrain());
 const foliage = createPolishedFoliage(terrainHeight);
 scene.add(foliage.group);
 const villaDetails = createVillaDetails();
+batchStaticGroup(villaDetails.group);
 scene.add(villaDetails.group);
 const luxuryFurniture = createLuxuryFurniture();
+batchStaticGroup(luxuryFurniture.group);
 scene.add(luxuryFurniture.group);
 const rooftopSpa = createRooftopSpa();
+batchStaticGroup(rooftopSpa.group);
 scene.add(rooftopSpa.group);
-scene.add(createGroundDetails(terrainHeight));
+const groundDetails = createGroundDetails(terrainHeight);
+batchStaticGroup(groundDetails);
+scene.add(groundDetails);
 const roadSystem = createRoadAndDriveway(terrainHeight);
 scene.add(roadSystem.group);
 

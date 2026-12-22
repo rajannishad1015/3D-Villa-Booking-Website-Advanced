@@ -202,90 +202,60 @@ export function terrainHeight(x, z) {
   return h;
 }
 
-/** Injects world-space triplanar/elevation rock strata + Mediterranean scrub breakup into standard material */
-function attachGeologicalShader(mat) {
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>\nvarying vec3 vGeoWorldPos;\nvarying vec3 vGeoWorldNorm;`
-      )
-      .replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-        vGeoWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vGeoWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`
-      );
+/**
+ * Evaluates the exact same geological rock/strata/maquis/cliff/crevice-AO palette
+ * ONCE at load time into high-res mesh vertex colors (ZERO per-pixel FBM shader cost!).
+ */
+function sampleGeologicalColor(x, y, z, ny, outColor) {
+  const nMacro = fbm(x * 0.055, z * 0.055, 4);
+  const nFine = fbm(x * 0.22 + 4.2, z * 0.22 - 1.7, 3);
+  const strata = Math.sin(y * 1.45 + nMacro * 6.0) * 0.5 + 0.5;
+  const crack = Math.min(1, Math.max(0, (fbm(x * 0.16, y * 0.42, 3) - 0.32) / 0.40));
 
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        varying vec3 vGeoWorldPos;
-        varying vec3 vGeoWorldNorm;
-        float geoHash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-        }
-        float geoNoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(geoHash(i), geoHash(i + vec2(1.0, 0.0)), u.x),
-            mix(geoHash(i + vec2(0.0, 1.0)), geoHash(i + vec2(1.0, 1.0)), u.x),
-            u.y
-          );
-        }
-        float geoFbm(vec2 p) {
-          float v = 0.0, a = 0.5;
-          for (int i = 0; i < 4; i++) {
-            v += a * geoNoise(p);
-            p *= 2.05;
-            a *= 0.5;
-          }
-          return v;
-        }`
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        vec2 gxz = vGeoWorldPos.xz;
-        float ny = clamp(vGeoWorldNorm.y, 0.0, 1.0);
-        float elev = vGeoWorldPos.y;
-
-        // Multi-scale organic vegetation breakup (zero smooth clay look!)
-        float nMacro = geoFbm(gxz * 0.055);
-        float nFine = geoFbm(gxz * 0.24 + vec2(4.2, -1.7));
-        float strata = sin(elev * 1.45 + nMacro * 6.0) * 0.5 + 0.5;
-        float crack = smoothstep(0.32, 0.72, geoFbm(vec2(gxz.x * 0.16, elev * 0.42)));
-
-        // Slope mask for exposed vertical limestone cliffs
-        float cliffMask = smoothstep(0.84, 0.54, ny + (nFine - 0.5) * 0.14);
-        vec3 deepPine = vec3(0.11, 0.19, 0.07);
-        vec3 oliveScrub = vec3(0.24, 0.32, 0.14);
-        vec3 dryMaquis = vec3(0.42, 0.40, 0.21);
-        vec3 warmLimestone = vec3(0.56, 0.50, 0.41);
-        vec3 paleCrest = vec3(0.72, 0.67, 0.58);
-        vec3 creviceDark = vec3(0.26, 0.23, 0.20);
-
-        vec3 vegCol = mix(deepPine, oliveScrub, smoothstep(0.28, 0.72, nMacro));
-        vegCol = mix(vegCol, dryMaquis, smoothstep(0.55, 0.85, nFine) * smoothstep(2.0, 14.0, elev));
-
-        vec3 rockCol = mix(warmLimestone, paleCrest, strata * 0.65 + crack * 0.25);
-        rockCol = mix(creviceDark, rockCol, 0.45 + crack * 0.55);
-
-        // Crevice & ridge ambient occlusion boost
-        float ridgeAO = mix(0.68, 1.08, smoothstep(0.25, 0.82, nMacro));
-        vec3 bioCol = mix(vegCol * ridgeAO, rockCol, cliffMask);
-
-        // High peaks expose fractured pale limestone caps
-        float peakRock = smoothstep(17.0, 29.0, elev + (nMacro - 0.4) * 9.0);
-        bioCol = mix(bioCol, rockCol * 1.06, peakRock * (0.65 + 0.35 * cliffMask));
-
-        // Soft aerial distance blend into mountain base haze
-        diffuseColor.rgb = mix(diffuseColor.rgb * 0.35 + bioCol * 0.65, bioCol, 0.52);`
-      );
+  const smoothstep = (e0, e1, v) => {
+    const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
   };
+
+  const cliffMask = smoothstep(0.84, 0.54, ny + (nFine - 0.5) * 0.14);
+  // Deep pine -> olive scrub -> dry maquis
+  const v1 = smoothstep(0.28, 0.72, nMacro);
+  let vr = 0.11 + (0.24 - 0.11) * v1;
+  let vg = 0.19 + (0.32 - 0.19) * v1;
+  let vb = 0.07 + (0.14 - 0.07) * v1;
+  const v2 = smoothstep(0.55, 0.85, nFine) * smoothstep(2.0, 14.0, y);
+  vr += (0.42 - vr) * v2;
+  vg += (0.40 - vg) * v2;
+  vb += (0.21 - vb) * v2;
+  const ridgeAO = 0.70 + 0.36 * smoothstep(0.25, 0.82, nMacro);
+  vr *= ridgeAO; vg *= ridgeAO; vb *= ridgeAO;
+
+  // Warm limestone -> pale crest -> crevice darkening
+  const rk = strata * 0.65 + crack * 0.25;
+  let rr = 0.56 + (0.72 - 0.56) * rk;
+  let rg = 0.50 + (0.67 - 0.50) * rk;
+  let rb = 0.41 + (0.58 - 0.41) * rk;
+  const cf = 0.45 + crack * 0.55;
+  rr = 0.26 + (rr - 0.26) * cf;
+  rg = 0.23 + (rg - 0.23) * cf;
+  rb = 0.20 + (rb - 0.20) * cf;
+
+  // Blend vegetation + cliff rock + fractured pale peak caps
+  let r = vr + (rr - vr) * cliffMask;
+  let g = vg + (rg - vg) * cliffMask;
+  let b = vb + (rb - vb) * cliffMask;
+
+  const peakRock = smoothstep(16.0, 28.0, y + (nMacro - 0.4) * 9.0) * (0.65 + 0.35 * cliffMask);
+  r += (rr * 1.06 - r) * peakRock;
+  g += (rg * 1.06 - g) * peakRock;
+  b += (rb * 1.06 - b) * peakRock;
+
+  // Subtle gamma tweak so vertex colors match the previous linear-lit shader brightness
+  outColor.setRGB(
+    Math.min(1, r * 1.25),
+    Math.min(1, g * 1.25),
+    Math.min(1, b * 1.25)
+  );
 }
 
 /**
@@ -358,11 +328,10 @@ export function createTerrain() {
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
+    const y = pos.getY(i);
     const z = pos.getZ(i);
     const ny = norm.getY(i);
-    const patch = fbm(x * 0.075, z * 0.075, 3);
-    tmp.copy(cMeadow).lerp(cOlive, patch * 0.72);
-    tmp.lerp(cRock, Math.min(1, Math.max(0, (0.88 - ny) * 6.0)));
+    sampleGeologicalColor(x, y, z, ny, tmp);
 
     const driveCenterZ = 1.5 + Math.sin((x + 20) * 0.08) * 2.5;
     if (x < -15.5 && x > -46.0 && Math.abs(z - driveCenterZ) < 2.2) {
@@ -382,7 +351,6 @@ export function createTerrain() {
     roughness: 0.94,
     metalness: 0.0,
   });
-  attachGeologicalShader(hillMat);
 
   const terrainMesh = new THREE.Mesh(geo, hillMat);
   terrainMesh.receiveShadow = true;
@@ -442,13 +410,11 @@ export function createTerrain() {
     const y = mPos.getY(i);
     const z = mPos.getZ(i);
     const ny = mNorm.getY(i);
+    sampleGeologicalColor(x, y, z, ny, tmp);
+    // Blend lightly with classic alpine limestone peaks
     const elev = Math.min(1, Math.max(0, (y - 4.0) / 36.0));
     const steep = Math.min(1, Math.max(0, (0.88 - ny) * 5.2));
-    const n = fbm(x * 0.05, z * 0.05, 3);
-
-    tmp.copy(mcForest).lerp(mcScrub, elev * 0.65 + n * 0.30);
-    tmp.lerp(mcRock, Math.min(1, steep * 0.95 + elev * 0.38));
-    tmp.lerp(mcPeak, Math.min(1, Math.max(0, (elev - 0.48) * 1.65) * steep));
+    tmp.lerp(mcPeak, Math.min(0.45, Math.max(0, (elev - 0.50) * 1.2) * steep));
 
     mColors[i * 3] = tmp.r;
     mColors[i * 3 + 1] = tmp.g;
@@ -463,7 +429,6 @@ export function createTerrain() {
     roughness: 0.95,
     metalness: 0.0,
   });
-  attachGeologicalShader(mountainMat);
 
   const mountains = new THREE.Mesh(mGeo, mountainMat);
   mountains.receiveShadow = true;

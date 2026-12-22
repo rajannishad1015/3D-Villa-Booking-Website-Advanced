@@ -526,15 +526,27 @@ export function createRealisticPool(scene, renderer, options = {}) {
     }
   }
 
+  let _lastReflTime = -1;
+  const _lastCamPos = new THREE.Vector3(1e9, 1e9, 1e9);
+  const _lastCamQuat = new THREE.Quaternion();
+
   function update(time, camera) {
     waterUniforms.uTime.value = time;
     cascadeUniforms.uTime.value = time;
     jacUniforms.uTime.value = time;
-    // Skip reflection pass ONLY when pool is completely outside camera frustum (zero visual loss!)
+    // Skip reflection pass ONLY when pool is outside frustum OR camera is idle & <120ms elapsed
     _projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_projScreenMatrix);
-    if (_frustum.intersectsBox(_poolBox)) {
+    if (!_frustum.intersectsBox(_poolBox)) return;
+
+    const camMoved =
+      camera.position.distanceToSquared(_lastCamPos) > 0.0004 ||
+      Math.abs(1 - Math.abs(camera.quaternion.dot(_lastCamQuat))) > 0.00001;
+    if (camMoved || _lastReflTime < 0 || time - _lastReflTime > 0.12) {
       updateReflection(camera);
+      _lastCamPos.copy(camera.position);
+      _lastCamQuat.copy(camera.quaternion);
+      _lastReflTime = time;
     }
   }
 
